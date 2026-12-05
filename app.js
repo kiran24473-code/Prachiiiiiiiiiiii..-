@@ -3,12 +3,12 @@ import { getDatabase, ref, push, onChildAdded, set, serverTimestamp } from 'http
 import { getMessaging, getToken, onMessage, isSupported } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js';
 
 // =========================================================
-// 1. YOUR FIREBASE CONFIGURATION & VAPID KEY
+// 1. YOUR EXACT FIREBASE CONFIGURATION & VAPID KEY
 // =========================================================
 const firebaseConfig = {
   apiKey: "AIzaSyCz_KLleB2Xna3nLoMoWP4Nn1vKgEzN25w",
   authDomain: "prachiiiiiiiiiiii-e83f4.firebaseapp.com",
-  databaseURL: "https://prachiiiiiiiiiiii-e83f4-default-rtdb.firebaseio.com",
+  databaseURL: "https://prachiiiiiiiiiiii-e83f4-default-rtdb.asia-southeast1.firebasedatabase.app",
   projectId: "prachiiiiiiiiiiii-e83f4",
   storageBucket: "prachiiiiiiiiiiii-e83f4.firebasestorage.app",
   messagingSenderId: "650647385509",
@@ -82,16 +82,7 @@ if (userBadge) {
 // =========================================================
 // 3. Safe Firebase Initialization
 // =========================================================
-function hasRealFirebaseConfig() {
-  return Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.databaseURL);
-}
-
 function initFirebaseSafe() {
-  if (!hasRealFirebaseConfig()) {
-    showBanner('Firebase configuration is incomplete in app.js.');
-    return false;
-  }
-
   try {
     firebaseApp = initializeApp(firebaseConfig);
     db = getDatabase(firebaseApp);
@@ -136,7 +127,9 @@ chatForm.addEventListener('submit', async (e) => {
   if (!text) return;
 
   if (!currentUser) {
-    currentUser = 'Guest';
+    currentUser = 'Kiran';
+    localStorage.setItem('chat_sender_name', currentUser);
+    updateUserBadge();
   }
 
   messageInput.value = '';
@@ -144,7 +137,7 @@ chatForm.addEventListener('submit', async (e) => {
 
   if (!dbReady || !db) {
     appendMessage(text, 'me');
-    showBanner('Shown locally only—check your Firebase databaseURL in app.js.');
+    showBanner('Database not connected yet.');
     return;
   }
 
@@ -157,7 +150,6 @@ chatForm.addEventListener('submit', async (e) => {
     });
   } catch (err) {
     console.error('Send error:', err);
-    appendMessage(text, 'me');
     showBanner(`Could not save to Firebase: ${err.message}`);
   }
 });
@@ -252,11 +244,6 @@ async function setupFirebasePush() {
     return;
   }
 
-  if (!VAPID_PUBLIC_KEY || VAPID_PUBLIC_KEY.startsWith('PASTE_')) {
-    showBanner('Add your VAPID_PUBLIC_KEY in app.js first to register push notifications.');
-    return;
-  }
-
   try {
     const supported = await isSupported();
     if (!supported) {
@@ -277,7 +264,7 @@ async function setupFirebasePush() {
       });
     }
 
-    showBanner('Notifications enabled!');
+    showBanner(`Notifications enabled for ${currentUser || 'Kiran'}!`);
 
     onMessage(messaging, (payload) => {
       const title = payload.notification?.title || 'Prachiiiiiiiii';
@@ -288,4 +275,5 @@ async function setupFirebasePush() {
     console.error('Push error:', err);
     showBanner(`Push setup issue: ${err.message}`);
   }
-                       }
+}
+  
