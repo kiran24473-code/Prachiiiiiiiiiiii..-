@@ -3,23 +3,19 @@ import { getDatabase, ref, push, onChildAdded, set, serverTimestamp } from 'http
 import { getMessaging, getToken, onMessage, isSupported } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js';
 
 // =========================================================
-// PASTE YOUR FIREBASE DETAILS HERE
+// 1. YOUR FIREBASE CONFIGURATION
 // =========================================================
 const firebaseConfig = {
-  apiKey: "PASTE_YOUR_API_KEY",
-  authDomain: "PASTE_YOUR_AUTH_DOMAIN",
-  databaseURL: "PASTE_YOUR_DATABASE_URL",
-  projectId: "PASTE_YOUR_PROJECT_ID",
-  storageBucket: "PASTE_YOUR_STORAGE_BUCKET",
-  messagingSenderId: "PASTE_YOUR_MESSAGING_SENDER_ID",
-  appId: "PASTE_YOUR_APP_ID"
+  apiKey: "AIzaSyCz_KLleB2Xna3nLoMoWP4Nn1vKgEzN25w",
+  authDomain: "prachiiiiiiiiiiii-e83f4.firebaseapp.com",
+  databaseURL: "https://prachiiiiiiiiiiii-e83f4-default-rtdb.firebaseio.com",
+  projectId: "prachiiiiiiiiiiii-e83f4",
+  storageBucket: "prachiiiiiiiiiiii-e83f4.firebasestorage.app",
+  messagingSenderId: "650647385509",
+  appId: "1:650647385509:web:d21889edb22c0b5fcca44c"
 };
 
 const VAPID_PUBLIC_KEY = "PASTE_YOUR_VAPID_KEY_PAIR";
-
-// Initialize Firebase & Database
-const app = initializeApp(firebaseConfig);
-const db = getDatabase(app);
 
 // DOM Elements
 const chatMessages = document.getElementById('chat-messages');
@@ -35,75 +31,122 @@ const dismissBannerBtn = document.getElementById('dismiss-banner-btn');
 
 let deferredInstallPrompt = null;
 let swRegistration = null;
+let db = null;
+let firebaseApp = null;
+let dbReady = false;
 
-// =========================================================
-// 1. User Identity (Remembers who is using this device)
-// =========================================================
-let currentUser = localStorage.getItem('chat_sender_name') || '';
-
-function ensureUserIdentity(forcePrompt = false) {
-  if (!currentUser || forcePrompt) {
-    const choice = prompt('Who is using this device? Type "Kiran" or "Prachiiiiiiiii":', currentUser || 'Kiran');
-    if (choice && choice.trim()) {
-      currentUser = choice.trim();
-      localStorage.setItem('chat_sender_name', currentUser);
-    } else if (!currentUser) {
-      currentUser = 'Kiran';
-      localStorage.setItem('chat_sender_name', currentUser);
-    }
-  }
-  userBadge.textContent = `You: ${currentUser}`;
-}
-
-switchUserBtn.addEventListener('click', () => {
-  ensureUserIdentity(true);
-  location.reload(); // Reloads bubbles so your messages stay on the right side
-});
-
-// =========================================================
-// 2. Service Worker & Real-Time Conversation Sync
-// =========================================================
 const params = new URLSearchParams(window.location.search);
 const activeChat = params.get('chat') || 'main';
 
-window.addEventListener('load', async () => {
-  ensureUserIdentity(false);
+function showBanner(text) {
+  if (!notifBanner || !notifBannerText) return;
+  notifBannerText.textContent = text;
+  notifBanner.classList.remove('hidden');
+}
 
-  if ('serviceWorker' in navigator) {
-    try {
-      swRegistration = await navigator.serviceWorker.register('./sw.js');
-    } catch (err) {
-      console.error('Service Worker registration failed:', err);
-    }
-  }
-
-  listenForMessages(activeChat);
-});
-
-function listenForMessages(conversationId) {
-  const messagesRef = ref(db, `chats/${conversationId}/messages`);
-
-  // Automatically fires for existing messages AND every new message in real time
-  onChildAdded(messagesRef, (snapshot) => {
-    const msg = snapshot.val();
-    if (!msg || !msg.text) return;
-
-    const isMe = msg.sender.toLowerCase() === currentUser.toLowerCase();
-    const label = isMe ? msg.text : `${msg.sender}: ${msg.text}`;
-    appendMessage(label, isMe ? 'me' : 'them');
+if (dismissBannerBtn && notifBanner) {
+  dismissBannerBtn.addEventListener('click', () => {
+    notifBanner.classList.add('hidden');
   });
 }
 
 // =========================================================
-// 3. Send Message to Firebase Realtime Database
+// 2. User Identity (Tap 👤 icon OR "You: Guest" text)
 // =========================================================
+let currentUser = localStorage.getItem('chat_sender_name') || '';
+
+function updateUserBadge() {
+  if (!userBadge) return;
+  userBadge.textContent = currentUser ? `You: ${currentUser} (Tap to change)` : 'You: Guest (Tap to set)';
+}
+
+function promptForUserName() {
+  const entered = window.prompt('Enter your name (for example: Kiran or Prachiiiiiiiii):', currentUser || 'Kiran');
+  if (entered && entered.trim()) {
+    currentUser = entered.trim();
+    localStorage.setItem('chat_sender_name', currentUser);
+    updateUserBadge();
+    chatMessages.innerHTML = '';
+    startRealtimeListener(activeChat);
+  }
+}
+
+if (switchUserBtn) {
+  switchUserBtn.addEventListener('click', promptForUserName);
+}
+if (userBadge) {
+  userBadge.style.cursor = 'pointer';
+  userBadge.addEventListener('click', promptForUserName);
+}
+
+// =========================================================
+// 3. Safe Firebase Initialization
+// =========================================================
+function hasRealFirebaseConfig() {
+  return Boolean(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.databaseURL);
+}
+
+function initFirebaseSafe() {
+  if (!hasRealFirebaseConfig()) {
+    showBanner('Firebase configuration is incomplete in app.js.');
+    return false;
+  }
+
+  try {
+    firebaseApp = initializeApp(firebaseConfig);
+    db = getDatabase(firebaseApp);
+    dbReady = true;
+    return true;
+  } catch (err) {
+    console.error('Firebase init error:', err);
+    showBanner(`Firebase error: ${err.message}`);
+    return false;
+  }
+}
+
+function startRealtimeListener(conversationId) {
+  if (!dbReady || !db) return;
+  const messagesRef = ref(db, `chats/${conversationId}/messages`);
+
+  onChildAdded(messagesRef, (snapshot) => {
+    const msg = snapshot.val();
+    if (!msg || !msg.text) return;
+
+    const senderName = msg.sender || 'Someone';
+    const isMe = currentUser && senderName.toLowerCase() === currentUser.toLowerCase();
+    const displayText = isMe ? msg.text : `${senderName}: ${msg.text}`;
+    appendMessage(displayText, isMe ? 'me' : 'them');
+  });
+}
+
+// =========================================================
+// 4. Send Message Handler
+// =========================================================
+function appendMessage(text, side = 'me') {
+  const bubble = document.createElement('div');
+  bubble.className = `message ${side}`;
+  bubble.textContent = text;
+  chatMessages.appendChild(bubble);
+  scrollToBottom();
+}
+
 chatForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = messageInput.value.trim();
   if (!text) return;
 
+  if (!currentUser) {
+    currentUser = 'Guest';
+  }
+
   messageInput.value = '';
   messageInput.focus();
+
+  if (!dbReady || !db) {
+    appendMessage(text, 'me');
+    showBanner('Shown locally only—check your Firebase databaseURL in app.js.');
+    return;
+  }
 
   try {
     const messagesRef = ref(db, `chats/${activeChat}/messages`);
@@ -113,21 +156,14 @@ chatForm.addEventListener('submit', async (e) => {
       timestamp: serverTimestamp()
     });
   } catch (err) {
-    console.error('Failed to send message:', err);
-    showBanner('Message failed to send. Check your Firebase databaseURL and test mode rules.');
+    console.error('Send error:', err);
+    appendMessage(text, 'me');
+    showBanner(`Could not save to Firebase: ${err.message}`);
   }
 });
 
-function appendMessage(text, side = 'me') {
-  const bubble = document.createElement('div');
-  bubble.className = `message ${side}`;
-  bubble.textContent = text;
-  chatMessages.appendChild(bubble);
-  scrollToBottom();
-}
-
 // =========================================================
-// 4. Virtual Keyboard & Viewport Resize Handling
+// 5. Startup, Virtual Keyboard, PWA Install & Push
 // =========================================================
 function scrollToBottom() {
   chatMessages.scrollTop = chatMessages.scrollHeight;
@@ -144,9 +180,22 @@ messageInput.addEventListener('focus', () => {
   setTimeout(scrollToBottom, 250);
 });
 
-// =========================================================
-// 5. PWA Install Prompt (Android Chrome + iPadOS)
-// =========================================================
+window.addEventListener('load', async () => {
+  updateUserBadge();
+
+  if ('serviceWorker' in navigator) {
+    try {
+      swRegistration = await navigator.serviceWorker.register('./sw.js');
+    } catch (err) {
+      console.error('SW registration failed:', err);
+    }
+  }
+
+  if (initFirebaseSafe()) {
+    startRealtimeListener(activeChat);
+  }
+});
+
 const isIosOrIpad = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -168,35 +217,23 @@ installPwaBtn.addEventListener('click', async () => {
     deferredInstallPrompt = null;
     installPwaBtn.classList.add('hidden');
   } else if (isIosOrIpad && !isStandalone) {
-    showBanner('To install on iPad: tap the Share button (square with arrow) in Safari, then tap "Add to Home Screen".');
+    showBanner('On iPad: tap Share (square with arrow) in Safari, then tap "Add to Home Screen".');
   }
-});
-
-// =========================================================
-// 6. Push Notifications & Saving Device Token to Firebase
-// =========================================================
-function showBanner(text) {
-  notifBannerText.textContent = text;
-  notifBanner.classList.remove('hidden');
-}
-
-dismissBannerBtn.addEventListener('click', () => {
-  notifBanner.classList.add('hidden');
 });
 
 enableNotifBtn.addEventListener('click', async () => {
   if (isIosOrIpad && !isStandalone) {
-    showBanner('On iPad, push notifications require adding this app to your Home Screen first (Share → Add to Home Screen).');
+    showBanner('On iPad, open the app from your Home Screen first before enabling push notifications.');
     return;
   }
 
   if (!('Notification' in window) || !('PushManager' in window)) {
-    showBanner('Push notifications are not supported on this browser version.');
+    showBanner('Push notifications are not supported in this browser.');
     return;
   }
 
   if (Notification.permission === 'denied') {
-    showBanner('Notifications are blocked. Enable them in your browser/device Site Settings.');
+    showBanner('Notifications are blocked. Allow them in your browser Site Settings.');
     return;
   }
 
@@ -210,27 +247,37 @@ enableNotifBtn.addEventListener('click', async () => {
 });
 
 async function setupFirebasePush() {
+  if (!firebaseApp) {
+    showBanner('Firebase is not initialized yet.');
+    return;
+  }
+
+  if (!VAPID_PUBLIC_KEY || VAPID_PUBLIC_KEY.startsWith('PASTE_')) {
+    showBanner('Add your VAPID_PUBLIC_KEY in app.js first to register push notifications.');
+    return;
+  }
+
   try {
     const supported = await isSupported();
     if (!supported) {
-      showBanner('Firebase messaging is unsupported in this browser environment.');
+      showBanner('Firebase Messaging is not supported in this browser.');
       return;
     }
 
-    const messaging = getMessaging(app);
+    const messaging = getMessaging(firebaseApp);
     const token = await getToken(messaging, {
       vapidKey: VAPID_PUBLIC_KEY,
       serviceWorkerRegistration: swRegistration
     });
 
-    if (token) {
-      // Saves this device's push token under the user's name in Firebase
+    if (token && dbReady && db && currentUser) {
       await set(ref(db, `pushTokens/${currentUser}`), {
-        token: token,
+        token,
         updatedAt: serverTimestamp()
       });
-      showBanner(`Notifications enabled for ${currentUser}!`);
     }
+
+    showBanner('Notifications enabled!');
 
     onMessage(messaging, (payload) => {
       const title = payload.notification?.title || 'Prachiiiiiiiii';
@@ -238,8 +285,7 @@ async function setupFirebasePush() {
       showBanner(`${title}: ${body}`);
     });
   } catch (err) {
-    console.error('Push setup error:', err);
-    showBanner('Could not activate notifications. Double-check your VAPID key in app.js.');
+    console.error('Push error:', err);
+    showBanner(`Push setup issue: ${err.message}`);
   }
-      }
-  
+  }
