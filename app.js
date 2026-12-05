@@ -1,22 +1,34 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import { getDatabase, ref, push, onChildAdded, set, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
 import { getMessaging, getToken, onMessage, isSupported } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js';
 
+// =========================================================
+// PASTE YOUR FIREBASE DETAILS HERE
+// =========================================================
 const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT.appspot.com",
-  messagingSenderId: "YOUR_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "PASTE_YOUR_API_KEY",
+  authDomain: "PASTE_YOUR_AUTH_DOMAIN",
+  databaseURL: "PASTE_YOUR_DATABASE_URL",
+  projectId: "PASTE_YOUR_PROJECT_ID",
+  storageBucket: "PASTE_YOUR_STORAGE_BUCKET",
+  messagingSenderId: "PASTE_YOUR_MESSAGING_SENDER_ID",
+  appId: "PASTE_YOUR_APP_ID"
 };
 
-const VAPID_PUBLIC_KEY = "YOUR_FIREBASE_WEB_PUSH_VAPID_KEY";
+const VAPID_PUBLIC_KEY = "PASTE_YOUR_VAPID_KEY_PAIR";
 
+// Initialize Firebase & Database
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+// DOM Elements
 const chatMessages = document.getElementById('chat-messages');
 const chatForm = document.getElementById('chat-form');
 const messageInput = document.getElementById('message-input');
 const enableNotifBtn = document.getElementById('enable-notif-btn');
 const installPwaBtn = document.getElementById('install-pwa-btn');
+const switchUserBtn = document.getElementById('switch-user-btn');
+const userBadge = document.getElementById('user-badge');
 const notifBanner = document.getElementById('notif-banner');
 const notifBannerText = document.getElementById('notif-banner-text');
 const dismissBannerBtn = document.getElementById('dismiss-banner-btn');
@@ -24,7 +36,39 @@ const dismissBannerBtn = document.getElementById('dismiss-banner-btn');
 let deferredInstallPrompt = null;
 let swRegistration = null;
 
+// =========================================================
+// 1. User Identity (Remembers who is using this device)
+// =========================================================
+let currentUser = localStorage.getItem('chat_sender_name') || '';
+
+function ensureUserIdentity(forcePrompt = false) {
+  if (!currentUser || forcePrompt) {
+    const choice = prompt('Who is using this device? Type "Kiran" or "Prachiiiiiiiii":', currentUser || 'Kiran');
+    if (choice && choice.trim()) {
+      currentUser = choice.trim();
+      localStorage.setItem('chat_sender_name', currentUser);
+    } else if (!currentUser) {
+      currentUser = 'Kiran';
+      localStorage.setItem('chat_sender_name', currentUser);
+    }
+  }
+  userBadge.textContent = `You: ${currentUser}`;
+}
+
+switchUserBtn.addEventListener('click', () => {
+  ensureUserIdentity(true);
+  location.reload(); // Reloads bubbles so your messages stay on the right side
+});
+
+// =========================================================
+// 2. Service Worker & Real-Time Conversation Sync
+// =========================================================
+const params = new URLSearchParams(window.location.search);
+const activeChat = params.get('chat') || 'main';
+
 window.addEventListener('load', async () => {
+  ensureUserIdentity(false);
+
   if ('serviceWorker' in navigator) {
     try {
       swRegistration = await navigator.serviceWorker.register('./sw.js');
@@ -33,15 +77,58 @@ window.addEventListener('load', async () => {
     }
   }
 
-  const params = new URLSearchParams(window.location.search);
-  const activeChat = params.get('chat') || 'main';
-  loadConversation(activeChat);
+  listenForMessages(activeChat);
 });
 
-function loadConversation(conversationId) {
-  appendMessage(`Loaded conversation: ${conversationId}`, 'them');
+function listenForMessages(conversationId) {
+  const messagesRef = ref(db, `chats/${conversationId}/messages`);
+
+  // Automatically fires for existing messages AND every new message in real time
+  onChildAdded(messagesRef, (snapshot) => {
+    const msg = snapshot.val();
+    if (!msg || !msg.text) return;
+
+    const isMe = msg.sender.toLowerCase() === currentUser.toLowerCase();
+    const label = isMe ? msg.text : `${msg.sender}: ${msg.text}`;
+    appendMessage(label, isMe ? 'me' : 'them');
+  });
 }
 
+// =========================================================
+// 3. Send Message to Firebase Realtime Database
+// =========================================================
+chatForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = messageInput.value.trim();
+  if (!text) return;
+
+  messageInput.value = '';
+  messageInput.focus();
+
+  try {
+    const messagesRef = ref(db, `chats/${activeChat}/messages`);
+    await push(messagesRef, {
+      sender: currentUser,
+      text: text,
+      timestamp: serverTimestamp()
+    });
+  } catch (err) {
+    console.error('Failed to send message:', err);
+    showBanner('Message failed to send. Check your Firebase databaseURL and test mode rules.');
+  }
+});
+
+function appendMessage(text, side = 'me') {
+  const bubble = document.createElement('div');
+  bubble.className = `message ${side}`;
+  bubble.textContent = text;
+  chatMessages.appendChild(bubble);
+  scrollToBottom();
+}
+
+// =========================================================
+// 4. Virtual Keyboard & Viewport Resize Handling
+// =========================================================
 function scrollToBottom() {
   chatMessages.scrollTop = chatMessages.scrollHeight;
 }
@@ -57,6 +144,9 @@ messageInput.addEventListener('focus', () => {
   setTimeout(scrollToBottom, 250);
 });
 
+// =========================================================
+// 5. PWA Install Prompt (Android Chrome + iPadOS)
+// =========================================================
 const isIosOrIpad = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -82,6 +172,9 @@ installPwaBtn.addEventListener('click', async () => {
   }
 });
 
+// =========================================================
+// 6. Push Notifications & Saving Device Token to Firebase
+// =========================================================
 function showBanner(text) {
   notifBannerText.textContent = text;
   notifBanner.classList.remove('hidden');
@@ -124,45 +217,29 @@ async function setupFirebasePush() {
       return;
     }
 
-    const app = initializeApp(firebaseConfig);
     const messaging = getMessaging(app);
-
     const token = await getToken(messaging, {
       vapidKey: VAPID_PUBLIC_KEY,
       serviceWorkerRegistration: swRegistration
     });
 
     if (token) {
-      console.log('FCM Push Token:', token);
-      showBanner('Notifications enabled! You will receive alerts for new messages.');
+      // Saves this device's push token under the user's name in Firebase
+      await set(ref(db, `pushTokens/${currentUser}`), {
+        token: token,
+        updatedAt: serverTimestamp()
+      });
+      showBanner(`Notifications enabled for ${currentUser}!`);
     }
 
     onMessage(messaging, (payload) => {
       const title = payload.notification?.title || 'Prachiiiiiiiii';
       const body = payload.notification?.body || 'New message';
-      appendMessage(`${title}: ${body}`, 'them');
+      showBanner(`${title}: ${body}`);
     });
   } catch (err) {
     console.error('Push setup error:', err);
-    showBanner('Could not activate notifications. Ensure the site is loaded over HTTPS.');
+    showBanner('Could not activate notifications. Double-check your VAPID key in app.js.');
   }
-}
-
-function appendMessage(text, sender = 'me') {
-  const bubble = document.createElement('div');
-  bubble.className = `message ${sender}`;
-  bubble.textContent = text;
-  chatMessages.appendChild(bubble);
-  scrollToBottom();
-}
-
-chatForm.addEventListener('submit', (e) => {
-  e.preventDefault();
-  const text = messageInput.value.trim();
-  if (!text) return;
-
-  appendMessage(text, 'me');
-  messageInput.value = '';
-  messageInput.focus();
-});
-                               
+      }
+  
