@@ -3,7 +3,7 @@ import { getDatabase, ref, push, onChildAdded, set, serverTimestamp } from 'http
 import { getMessaging, getToken, onMessage, isSupported } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js';
 
 // =========================================================
-// 1. YOUR FIREBASE CONFIGURATION
+// 1. YOUR FIREBASE CONFIGURATION & VAPID KEY
 // =========================================================
 const firebaseConfig = {
   apiKey: "AIzaSyCz_KLleB2Xna3nLoMoWP4Nn1vKgEzN25w",
@@ -15,7 +15,7 @@ const firebaseConfig = {
   appId: "1:650647385509:web:d21889edb22c0b5fcca44c"
 };
 
-const VAPID_PUBLIC_KEY = "PASTE_YOUR_VAPID_KEY_PAIR";
+const VAPID_PUBLIC_KEY = "BOArsD2iKL3z0mzoWP3mm2jL_iQA4wjrw2_ZTmpms9EZNVAZlNl0O2HGUoDUjv8PwaNMl4e66BjqjeolKMdkr74";
 
 // DOM Elements
 const chatMessages = document.getElementById('chat-messages');
@@ -51,7 +51,7 @@ if (dismissBannerBtn && notifBanner) {
 }
 
 // =========================================================
-// 2. User Identity (Tap 👤 icon OR "You: Guest" text)
+// 2. User Identity (Tap 👤 icon OR "You: ..." text)
 // =========================================================
 let currentUser = localStorage.getItem('chat_sender_name') || '';
 
@@ -288,4 +288,4 @@ async function setupFirebasePush() {
     console.error('Push error:', err);
     showBanner(`Push setup issue: ${err.message}`);
   }
-  }
+                       }
